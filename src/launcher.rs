@@ -1,13 +1,26 @@
-use gpui_kit::base::actions::Cancel;
-use gpui_kit::component::command::{Command, CommandItem, CommandState};
-use gpui_kit::component::{ActiveTheme as _, IndexPath, Sizable as _};
+mod app_row;
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use gpui_kit::base::actions::{Cancel, Confirm};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::command::{Command, CommandState};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, IndexPath, Sizable as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyWindowHandle, App, Entity, SharedString, Subscription, Task, Window, WindowBounds,
-    WindowKind, WindowOptions, div, px, relative, size,
+    AnyWindowHandle, App, Bounds, Entity, KeyBinding, SharedString, Subscription, Task, Window,
+    WindowBounds, WindowKind, WindowOptions, actions, div, px, relative, size,
 };
 
 use crate::app_index::AppIndex;
+use crate::settings::appearance::Appearance;
+use crate::settings::view::{BackToSearch, SettingsView};
+
+actions!(kestrel, [OpenSettings]);
+
+const SEARCH_CONTEXT: &str = "KestrelSearch";
+const SETTINGS_CONTEXT: &str = "KestrelSettings";
 
 enum LaunchState {
     Idle(Option<SharedString>),
@@ -27,11 +40,21 @@ impl LaunchState {
 pub struct Launcher {
     index: Entity<AppIndex>,
     command: Entity<CommandState>,
+    highlight_query: Rc<RefCell<String>>,
+    settings: Entity<SettingsView>,
+    showing_settings: bool,
     launch: LaunchState,
     _subscriptions: [Subscription; 2],
 }
 
 impl Launcher {
+    pub fn bind_keys(cx: &mut App) {
+        cx.bind_keys([
+            KeyBinding::new("cmd-,", OpenSettings, Some(SEARCH_CONTEXT)),
+            KeyBinding::new("escape", BackToSearch, Some(SETTINGS_CONTEXT)),
+        ]);
+    }
+
     pub fn open(
         index: &Entity<AppIndex>,
         shortcut_hint: Option<SharedString>,
@@ -40,13 +63,19 @@ impl Launcher {
         let index = index.clone();
         gpui_kit::open_window(Self::window_options(cx), cx, move |window, cx| {
             window.set_window_title("Kestrel");
+            Appearance::observe_window(window, cx);
             cx.new(|cx| Self::new(index, shortcut_hint, window, cx))
         })
     }
 
     fn window_options(cx: &App) -> WindowOptions {
+        let mut bounds = Bounds::centered(None, size(px(620.), px(366.)), cx);
+        if let Some(display) = cx.primary_display() {
+            let top = display.visible_bounds().origin.y;
+            bounds.origin.y = (bounds.origin.y - px(48.)).max(top);
+        }
         WindowOptions {
-            window_bounds: Some(WindowBounds::centered(None, size(px(620.), px(366.)), cx)),
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: None,
             kind: WindowKind::PopUp,
             is_resizable: false,
@@ -67,21 +96,43 @@ impl Launcher {
             command
         });
         let scanned = cx.observe(&index, |_, _, cx| cx.notify());
-        let activation = cx.observe_window_activation(window, |_, window, _| {
-            if !window.is_window_active() {
+        let activation = cx.observe_window_activation(window, |launcher, window, cx| {
+            if launcher.showing_settings {
+                if window.is_window_active() {
+                    launcher.settings.update(cx, SettingsView::refresh_login);
+                }
+            } else if !window.is_window_active() {
                 window.remove_window();
             }
         });
         Self {
             index,
             command,
+            highlight_query: Rc::default(),
+            settings: cx.new(SettingsView::new),
+            showing_settings: false,
             launch: LaunchState::idle(shortcut_hint),
             _subscriptions: [scanned, activation],
         }
     }
 
+    fn open_settings(&mut self, _: &OpenSettings, window: &mut Window, cx: &mut Context<Self>) {
+        if self.showing_settings || matches!(self.launch, LaunchState::Opening(_)) {
+            return;
+        }
+        self.showing_settings = true;
+        self.settings.update(cx, |settings, cx| settings.open(window, cx));
+        cx.notify();
+    }
+
+    fn back_to_search(&mut self, _: &BackToSearch, window: &mut Window, cx: &mut Context<Self>) {
+        self.showing_settings = false;
+        self.command.update(cx, |command, cx| command.focus(window, cx));
+        cx.notify();
+    }
+
     fn confirm(&mut self, selection: &IndexPath, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.launch, LaunchState::Opening(_)) {
+        if self.showing_settings || matches!(self.launch, LaunchState::Opening(_)) {
             return;
         }
         let Some(app) = self.index.read(cx).apps().get(selection.row).cloned() else { return };
@@ -109,6 +160,14 @@ impl Launcher {
 
 impl Render for Launcher {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.showing_settings {
+            return div()
+                .size_full()
+                .key_context(SETTINGS_CONTEXT)
+                .on_action(cx.listener(Self::back_to_search))
+                .child(self.settings.clone());
+        }
+
         let index = self.index.read(cx);
         let empty = match index {
             AppIndex::Loading => "正在读取应用目录…",
@@ -118,9 +177,8 @@ impl Render for Launcher {
             },
             AppIndex::Ready(_) => "没有匹配的应用，试试文件名或缩写。",
         };
-        let items = index.apps().iter().map(|app| {
-            CommandItem::new().label(app.name().to_owned()).keywords(app.keywords().iter().cloned())
-        });
+        let items = index.apps().iter().map(|app| app_row::item(app, self.highlight_query.clone()));
+        let highlight_query = self.highlight_query.clone();
         let confirm = cx.listener(Self::confirm);
         let index = self.index.clone();
         let (notice, opening) = match &self.launch {
@@ -130,6 +188,8 @@ impl Render for Launcher {
 
         div()
             .size_full()
+            .key_context(SEARCH_CONTEXT)
+            .on_action(cx.listener(Self::open_settings))
             .capture_action(|_: &Cancel, window, cx| {
                 window.remove_window();
                 cx.stop_propagation();
@@ -141,8 +201,10 @@ impl Render for Launcher {
                     .max_h(relative(1.))
                     .bordered(false)
                     .placeholder("搜索应用名称或缩写")
-                    .highlight_matches(true)
                     .items(items)
+                    .on_query(move |query, _, _| {
+                        query.trim().clone_into(&mut highlight_query.borrow_mut())
+                    })
                     .on_confirm(move |selection, window, cx| confirm(&selection, window, cx))
                     .empty(move |_, _, cx| {
                         div().p_3().text_sm().text_color(cx.theme().muted_foreground).child(empty)
@@ -162,10 +224,14 @@ impl Render for Launcher {
                             .gap_1()
                             .px_3()
                             .py_2()
+                            .bg(cx.theme().status_bar)
                             .border_t_1()
-                            .border_color(cx.theme().border)
+                            .border_color(cx.theme().status_bar_border)
                             .text_xs()
                             .text_color(cx.theme().muted_foreground)
+                            .on_action(|_: &Confirm, window, cx| {
+                                window.dispatch_action(Box::new(OpenSettings), cx);
+                            })
                             .children(notice.clone())
                             .child(
                                 div()
@@ -175,7 +241,22 @@ impl Render for Launcher {
                                     .child(div().flex_1().min_w_0().truncate().children(
                                         selected.map(|app| app.path().display().to_string()),
                                     ))
-                                    .child(keys),
+                                    .child(keys)
+                                    .child(
+                                        Button::new("open-settings")
+                                            .small()
+                                            .ghost()
+                                            .label("设置…")
+                                            .tooltip_with_action(
+                                                "打开设置",
+                                                &OpenSettings,
+                                                Some(SEARCH_CONTEXT),
+                                            )
+                                            .disabled(opening)
+                                            .on_click(|_, window, cx| {
+                                                window.dispatch_action(Box::new(OpenSettings), cx)
+                                            }),
+                                    ),
                             )
                     }),
             )

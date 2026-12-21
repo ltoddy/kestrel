@@ -7,6 +7,7 @@ use gpui_kit::{
 use crate::app_index::AppIndex;
 use crate::hotkey::LauncherShortcut;
 use crate::launcher::Launcher;
+use crate::settings::appearance::Appearance;
 
 actions!(kestrel, [Quit]);
 
@@ -41,6 +42,8 @@ impl Kestrel {
         });
         app.run(move |cx| {
             gpui_kit::init(cx);
+            Appearance::init(cx);
+            Launcher::bind_keys(cx);
             cx.set_quit_mode(QuitMode::Explicit);
             cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
             cx.on_action(|_: &Quit, cx| cx.quit());
