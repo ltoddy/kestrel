@@ -10,8 +10,19 @@ repository = "https://github.com/ltoddy/kestrel"
 keywords = ["desktop", "launcher", "search"]
 categories = ["gui"]
 
+[features]
+# 默认关闭；使用 `cargo run --features driver` 启用 UI 自动化驱动，供脚本模拟输入和截图。
+driver = ["gpui-kit/driver"]
+
 [dependencies]
-gpui-kit = { version = "1", default-features = false, features = ["component", "gpui-fast"] }
+async-channel = "2.5"
+global-hotkey = { version = "0.11", default-features = false }
+gpui-kit = { version = "1", default-features = false, features = ["assets", "component", "gpui-fast"] }
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSBundle", "NSDictionary", "NSFileManager", "NSString"] }
+
+[dev-dependencies]
+tempfile = "3"
 
 [profile.dev]
 debug = 0
