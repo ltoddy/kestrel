@@ -71,8 +71,9 @@ impl Launcher {
     fn window_options(cx: &App) -> WindowOptions {
         let mut bounds = Bounds::centered(None, size(px(620.), px(366.)), cx);
         if let Some(display) = cx.primary_display() {
-            let top = display.visible_bounds().origin.y;
-            bounds.origin.y = (bounds.origin.y - px(48.)).max(top);
+            let visible = display.visible_bounds();
+            let center_y = visible.origin.y + visible.size.height * 0.25;
+            bounds.origin.y = (center_y - bounds.size.height * 0.5).max(visible.origin.y);
         }
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
