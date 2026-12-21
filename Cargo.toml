@@ -18,7 +18,7 @@ driver = ["gpui-kit/driver"]
 async-channel = "2.5"
 block2 = "0.6"
 global-hotkey = { version = "0.11", default-features = false }
-gpui-kit = { version = "1", default-features = false, features = ["assets", "component", "gpui-fast"] }
+gpui-kit = { version = "1.1", default-features = false, features = ["assets", "component", "gpui-fast"] }
 objc2 = "=0.6.5"
 objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "block2", "NSImage", "NSWorkspace"] }
 objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSBundle", "NSDictionary", "NSFileManager", "NSString", "NSUserDefaults"] }
