@@ -10,8 +10,8 @@
 
 ## 安装
 
-如果尚未安装 `just`，请先运行 `cargo install just`。然后在项目目录中执行：
+在项目目录中执行，应用会构建并安装到 `~/Applications/Kestrel.app`：
 
 ```shell
-just install
+cargo xtask install
 ```
