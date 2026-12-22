@@ -6,14 +6,15 @@ use std::rc::Rc;
 use gpui_kit::base::actions::{Cancel, Confirm};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::command::{Command, CommandState};
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, IndexPath, Sizable as _};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyWindowHandle, App, Bounds, Entity, KeyBinding, SharedString, Subscription, Task, Window,
     WindowBounds, WindowKind, WindowOptions, actions, div, px, relative, size,
 };
 
-use crate::app_index::AppIndex;
+use crate::app_index::{AppIndex, IndexState};
+use crate::catalog::InstalledApp;
 use crate::settings::appearance::Appearance;
 use crate::settings::view::{BackToSearch, SettingsView};
 
@@ -132,11 +133,11 @@ impl Launcher {
         cx.notify();
     }
 
-    fn confirm(&mut self, selection: &IndexPath, window: &mut Window, cx: &mut Context<Self>) {
+    fn confirm(&mut self, app: &InstalledApp, window: &mut Window, cx: &mut Context<Self>) {
         if self.showing_settings || matches!(self.launch, LaunchState::Opening(_)) {
             return;
         }
-        let Some(app) = self.index.read(cx).apps().get(selection.row).cloned() else { return };
+        let app = app.clone();
         self.launch = LaunchState::opening(app.name());
         cx.notify();
 
@@ -169,19 +170,22 @@ impl Render for Launcher {
                 .child(self.settings.clone());
         }
 
-        let index = self.index.read(cx);
-        let empty = match index {
-            AppIndex::Loading => "正在读取应用目录…",
-            AppIndex::Failed => "无法读取应用目录。请检查访问权限后重新启动 Kestrel。",
-            AppIndex::Ready(apps) if apps.is_empty() => {
-                "未找到应用。请将应用放入“应用程序”文件夹后重新启动 Kestrel。"
+        let (apps, empty) = match self.index.read(cx).state() {
+            IndexState::Loading => (None, "正在读取应用目录…"),
+            IndexState::Failed => (None, "无法读取应用目录。请检查访问权限后重新打开搜索面板。"),
+            IndexState::Ready(apps) if apps.is_empty() => {
+                (None, "未找到应用。请将应用放入“应用程序”文件夹后重新打开搜索面板。")
             },
-            AppIndex::Ready(_) => "没有匹配的应用，试试文件名或缩写。",
+            IndexState::Ready(apps) => (Some(apps.clone()), "没有匹配的应用，试试文件名或缩写。"),
         };
-        let items = index.apps().iter().map(|app| app_row::item(app, self.highlight_query.clone()));
+        let items = apps
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .map(|app| app_row::item(app, self.highlight_query.clone()));
         let highlight_query = self.highlight_query.clone();
         let confirm = cx.listener(Self::confirm);
-        let index = self.index.clone();
+        let confirmed_apps = apps.clone();
         let (notice, opening) = match &self.launch {
             LaunchState::Idle(notice) => (notice.clone(), false),
             LaunchState::Opening(notice) => (Some(notice.clone()), true),
@@ -206,13 +210,19 @@ impl Render for Launcher {
                     .on_query(move |query, _, _| {
                         query.trim().clone_into(&mut highlight_query.borrow_mut())
                     })
-                    .on_confirm(move |selection, window, cx| confirm(&selection, window, cx))
+                    .on_confirm(move |selection, window, cx| {
+                        if let Some(app) =
+                            confirmed_apps.as_deref().and_then(|apps| apps.get(selection.row))
+                        {
+                            confirm(app, window, cx);
+                        }
+                    })
                     .empty(move |_, _, cx| {
                         div().p_3().text_sm().text_color(cx.theme().muted_foreground).child(empty)
                     })
                     .footer(move |state, _, cx| {
                         let selected =
-                            state.selected_index().and_then(|i| index.read(cx).apps().get(i.row));
+                            state.selected_index().and_then(|i| apps.as_deref()?.get(i.row));
                         let keys = if selected.is_some() && !opening {
                             "↑↓ 选择   ↩ 打开   Esc 关闭"
                         } else {

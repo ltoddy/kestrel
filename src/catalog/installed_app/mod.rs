@@ -6,7 +6,7 @@ use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::AnyObject;
 use objc2_foundation::{NSBundle, NSFileManager, NSString, ns_string};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InstalledApp {
     name: String,
     path: PathBuf,

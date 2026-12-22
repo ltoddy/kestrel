@@ -60,7 +60,7 @@ impl Kestrel {
         if shortcut.is_registered() {
             cx.set_activation_policy(ActivationPolicy::Accessory);
         }
-        Self { index: AppIndex::load(cx), shortcut, panel: None }
+        Self { index: cx.new(|_| AppIndex::new()), shortcut, panel: None }
     }
 
     async fn listen(mut self, requests: Receiver<PanelRequest>, cx: &mut AsyncApp) {
@@ -78,9 +78,12 @@ impl Kestrel {
 
     async fn handle(&mut self, request: PanelRequest, cx: &mut AsyncApp) -> gpui_kit::Result<()> {
         if let Some(panel) = self.panel {
-            let updated = cx.update_window(panel, |_, window, _| match request {
+            let updated = cx.update_window(panel, |_, window, cx| match request {
                 PanelRequest::Toggle if window.is_window_active() => window.remove_window(),
-                _ => window.activate_window(),
+                _ => {
+                    self.index.update(cx, AppIndex::refresh);
+                    window.activate_window();
+                },
             });
             if updated.is_ok() {
                 return Ok(());
@@ -90,8 +93,12 @@ impl Kestrel {
     }
 
     async fn open_panel(&mut self, cx: &AsyncApp) -> gpui_kit::Result<()> {
-        let (panel, _) =
-            cx.update(|cx| Launcher::open(&self.index, self.shortcut.hint(), cx)).await?;
+        let (panel, _) = cx
+            .update(|cx| {
+                self.index.update(cx, AppIndex::refresh);
+                Launcher::open(&self.index, self.shortcut.hint(), cx)
+            })
+            .await?;
         self.panel = Some(panel);
         Ok(())
     }

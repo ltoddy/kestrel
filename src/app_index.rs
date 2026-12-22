@@ -1,44 +1,70 @@
+use std::rc::Rc;
+
+use gpui_kit::Task;
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Entity};
 
 use crate::catalog::{AppCatalog, InstalledApp};
 
-pub enum AppIndex {
+#[derive(Debug, PartialEq, Eq)]
+pub enum IndexState {
     Loading,
-    Ready(Vec<InstalledApp>),
+    Ready(Rc<[InstalledApp]>),
     Failed,
 }
 
+impl IndexState {
+    fn loading() -> Self {
+        Self::Loading
+    }
+
+    fn ready(apps: Vec<InstalledApp>) -> Self {
+        Self::Ready(apps.into())
+    }
+
+    fn failed() -> Self {
+        Self::Failed
+    }
+}
+
+#[derive(Debug)]
+pub struct AppIndex {
+    state: IndexState,
+    _refresh: Option<Task<()>>,
+}
+
 impl AppIndex {
-    pub fn load(cx: &mut App) -> Entity<Self> {
-        cx.new(|cx: &mut Context<Self>| {
-            let scan = cx.background_spawn(async { Self::scan() });
-            cx.spawn(async move |index, cx| {
-                let result = scan.await;
-                let _ = index.update(cx, |index, cx| {
-                    *index = result;
-                    cx.notify();
-                });
-            })
-            .detach();
-            Self::Loading
-        })
+    pub fn new() -> Self {
+        Self { state: IndexState::loading(), _refresh: None }
     }
 
-    fn scan() -> Self {
-        match AppCatalog::system().scan() {
-            Ok(apps) => Self::Ready(apps),
-            Err(error) => {
-                eprintln!("无法读取应用目录：{error}");
-                Self::Failed
-            },
+    pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.state, IndexState::Failed) {
+            self.state = IndexState::loading();
+            cx.notify();
         }
+
+        self._refresh = Some(cx.spawn(async move |index, cx| {
+            let result = cx.background_spawn(async { AppCatalog::system().scan() }).await;
+            let _ = index.update(cx, |index, cx| match result {
+                Ok(apps) => {
+                    let state = IndexState::ready(apps);
+                    if index.state != state {
+                        index.state = state;
+                        cx.notify();
+                    }
+                },
+                Err(error) => {
+                    eprintln!("无法读取应用目录：{error}");
+                    if !matches!(index.state, IndexState::Ready(_)) {
+                        index.state = IndexState::failed();
+                        cx.notify();
+                    }
+                },
+            });
+        }));
     }
 
-    pub fn apps(&self) -> &[InstalledApp] {
-        match self {
-            Self::Ready(apps) => apps,
-            Self::Loading | Self::Failed => &[],
-        }
+    pub fn state(&self) -> &IndexState {
+        &self.state
     }
 }
