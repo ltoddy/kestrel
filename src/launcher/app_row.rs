@@ -45,10 +45,10 @@ impl Asset for AppIcon {
     }
 }
 
-fn thumbnail(path: &Path) -> Option<Image> {
+fn thumbnail(path: impl AsRef<Path>) -> Option<Image> {
     const ICON_PIXELS: f64 = 48.;
 
-    let bundle = path.canonicalize().ok()?;
+    let bundle = path.as_ref().canonicalize().ok()?;
     autoreleasepool(|_| {
         let path = NSString::from_str(bundle.to_str()?);
         let icon =

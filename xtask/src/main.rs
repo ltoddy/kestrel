@@ -34,9 +34,8 @@ impl Dirs {
     fn new() -> Self {
         let home = std::env::home_dir().expect("HOME environment variable must be set");
 
-        let cargo_home = std::env::var_os("CARGO_HOME")
-            .map(|var| PathBuf::from(var))
-            .unwrap_or(home.join(".cargo"));
+        let cargo_home =
+            std::env::var_os("CARGO_HOME").map(PathBuf::from).unwrap_or(home.join(".cargo"));
 
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
@@ -108,7 +107,8 @@ fn install() {
     println!("Installed {}", dirs.installed_bundle().display());
 }
 
-fn run_command(command: &mut Command, label: &str) {
+fn run_command(command: &mut Command, label: impl AsRef<str>) {
+    let label = label.as_ref();
     let status = command.status().expect("failed to spawn command");
     assert!(status.success(), "command `{label}` failed with status {status}");
 }

@@ -16,8 +16,8 @@ struct ScanRoot {
 }
 
 impl ScanRoot {
-    fn new(path: PathBuf, hide_background: bool) -> Self {
-        Self { path, hide_background }
+    fn new(path: impl Into<PathBuf>, hide_background: bool) -> Self {
+        Self { path: path.into(), hide_background }
     }
 }
 
@@ -27,7 +27,7 @@ pub struct AppCatalog {
 }
 
 impl AppCatalog {
-    fn new(roots: Vec<PathBuf>) -> Self {
+    fn new(roots: impl IntoIterator<Item: Into<PathBuf>>) -> Self {
         Self { roots: roots.into_iter().map(|path| ScanRoot::new(path, false)).collect() }
     }
 
@@ -76,10 +76,11 @@ impl AppCatalog {
 }
 
 fn collect_bundles(
-    path: &Path,
+    path: impl AsRef<Path>,
     bundles: &mut BTreeMap<PathBuf, PathBuf>,
     hide_background: bool,
 ) -> io::Result<()> {
+    let path = path.as_ref();
     let metadata = path.symlink_metadata()?;
     if is_hidden(path, &metadata) {
         return Ok(());
@@ -100,15 +101,15 @@ fn collect_bundles(
         }
     } else if metadata.is_dir() {
         for entry in fs::read_dir(path)?.flatten() {
-            let _ = collect_bundles(&entry.path(), bundles, hide_background);
+            let _ = collect_bundles(entry.path(), bundles, hide_background);
         }
     }
     Ok(())
 }
 
-fn is_background_bundle(bundle: &Path) -> bool {
+fn is_background_bundle(bundle: impl AsRef<Path>) -> bool {
     autoreleasepool(|_| {
-        let Some(path) = bundle.to_str() else {
+        let Some(path) = bundle.as_ref().to_str() else {
             return false;
         };
         let path = NSString::from_str(path);
@@ -130,14 +131,14 @@ fn plist_value_is_true(value: &AnyObject) -> bool {
     })
 }
 
-fn has_app_extension(path: &Path) -> bool {
-    path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("app"))
+fn has_app_extension(path: impl AsRef<Path>) -> bool {
+    path.as_ref().extension().is_some_and(|extension| extension.eq_ignore_ascii_case("app"))
 }
 
-fn is_hidden(path: &Path, metadata: &fs::Metadata) -> bool {
+fn is_hidden(path: impl AsRef<Path>, metadata: &fs::Metadata) -> bool {
     const UF_HIDDEN: u32 = 0x8000;
     metadata.st_flags() & UF_HIDDEN != 0
-        || path.file_name().is_some_and(|name| name.as_encoded_bytes().starts_with(b"."))
+        || path.as_ref().file_name().is_some_and(|name| name.as_encoded_bytes().starts_with(b"."))
 }
 
 #[cfg(test)]

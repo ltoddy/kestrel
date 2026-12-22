@@ -1,27 +1,25 @@
 use async_channel::Receiver;
 use gpui_kit::{
-    ActivationPolicy, AnyWindowHandle, App, AppContext as _, AsyncApp, Entity, KeyBinding,
-    QuitMode, actions,
+    ActivationPolicy, AnyWindowHandle, App, AppContext as _, AsyncApp, Entity, actions,
 };
 
 use crate::app_index::AppIndex;
 use crate::hotkey::LauncherShortcut;
 use crate::launcher::Launcher;
-use crate::settings::appearance::Appearance;
 
 actions!(kestrel, [Quit]);
 
-enum PanelRequest {
+pub enum PanelRequest {
     Show,
     Toggle,
 }
 
 impl PanelRequest {
-    fn reopen() -> Self {
+    pub fn reopen() -> Self {
         Self::Show
     }
 
-    fn hotkey() -> Self {
+    pub fn hotkey() -> Self {
         Self::Toggle
     }
 }
@@ -33,37 +31,14 @@ pub struct Kestrel {
 }
 
 impl Kestrel {
-    pub fn run() {
-        let app = gpui_kit::application().with_assets(gpui_kit::assets::Assets);
-        let (send, requests) = async_channel::bounded(8);
-        let reopen = send.clone();
-        app.on_reopen(move |_| {
-            let _ = reopen.try_send(PanelRequest::reopen());
-        });
-        app.run(move |cx| {
-            gpui_kit::init(cx);
-            Appearance::init(cx);
-            Launcher::bind_keys(cx);
-            cx.set_quit_mode(QuitMode::Explicit);
-            cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
-            cx.on_action(|_: &Quit, cx| cx.quit());
-
-            let shortcut = LauncherShortcut::register(move || {
-                let _ = send.try_send(PanelRequest::hotkey());
-            });
-            let kestrel = Self::new(shortcut, cx);
-            cx.spawn(async move |cx| kestrel.listen(requests, cx).await).detach();
-        });
-    }
-
-    fn new(shortcut: LauncherShortcut, cx: &mut App) -> Self {
+    pub fn new(shortcut: LauncherShortcut, cx: &mut App) -> Self {
         if shortcut.is_registered() {
             cx.set_activation_policy(ActivationPolicy::Accessory);
         }
         Self { index: cx.new(|_| AppIndex::new()), shortcut, panel: None }
     }
 
-    async fn listen(mut self, requests: Receiver<PanelRequest>, cx: &mut AsyncApp) {
+    pub async fn listen(mut self, requests: Receiver<PanelRequest>, cx: &mut AsyncApp) {
         if let Err(error) = self.open_panel(cx).await {
             eprintln!("无法打开搜索面板：{error}");
             cx.update(|cx| cx.quit());

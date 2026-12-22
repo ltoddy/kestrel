@@ -4,7 +4,7 @@ use crate::catalog::installed_app::{label, search_keywords};
 
 #[test]
 fn keywords_keep_searchable_names_and_distinct_initials() {
-    let keywords = search_keywords(&[
+    let keywords = search_keywords([
         " Visual Studio-Code ",
         "visual studio-code",
         "VSC",

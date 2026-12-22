@@ -33,8 +33,8 @@ impl LaunchState {
         Self::Idle(notice)
     }
 
-    fn opening(name: &str) -> Self {
-        Self::Opening(format!("正在打开「{name}」…").into())
+    fn opening(name: impl AsRef<str>) -> Self {
+        Self::Opening(format!("正在打开「{}」…", name.as_ref()).into())
     }
 }
 

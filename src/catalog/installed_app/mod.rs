@@ -39,21 +39,24 @@ impl InstalledApp {
         }
     }
 
-    pub fn from_bundle(path: &Path, bundle: &Path) -> Option<Self> {
+    pub fn from_bundle(path: impl AsRef<Path>, bundle: impl AsRef<Path>) -> Option<Self> {
+        let path = path.as_ref();
+        let bundle = bundle.as_ref();
         let stem = bundle.file_stem()?.to_str()?.trim();
         if stem.is_empty() {
             return None;
         }
         let name = localized_name(bundle, stem).unwrap_or_else(|| stem.to_owned());
         let alias = path.file_stem()?.to_str().unwrap_or(stem);
-        let keywords = search_keywords(&[&name, stem, alias]);
+        let keywords = search_keywords([name.as_str(), stem, alias]);
         Some(Self { name, path: path.to_owned(), keywords })
     }
 }
 
-fn localized_name(bundle: &Path, stem: &str) -> Option<String> {
+fn localized_name(bundle: impl AsRef<Path>, stem: impl AsRef<str>) -> Option<String> {
+    let stem = stem.as_ref();
     autoreleasepool(|_| {
-        let path = NSString::from_str(bundle.to_str()?);
+        let path = NSString::from_str(bundle.as_ref().to_str()?);
         let finder = label(&NSFileManager::defaultManager().displayNameAtPath(&path));
         if finder.as_deref().is_some_and(|name| name != stem) {
             return finder;
@@ -88,9 +91,10 @@ fn label(value: &NSString) -> Option<String> {
     (!name.is_empty()).then(|| name.to_owned())
 }
 
-fn search_keywords(labels: &[&str]) -> Vec<String> {
+fn search_keywords(labels: impl IntoIterator<Item = impl AsRef<str>>) -> Vec<String> {
     let mut keywords = Vec::new();
     for label in labels {
+        let label = label.as_ref();
         let label = label.trim().to_lowercase();
         if label.is_empty() || keywords.contains(&label) {
             continue;
