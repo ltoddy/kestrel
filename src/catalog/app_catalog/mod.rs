@@ -3,32 +3,16 @@ use std::os::darwin::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::{env, fs, io};
 
-use objc2::rc::autoreleasepool;
-use objc2::runtime::AnyObject;
-use objc2_foundation::{NSBundle, NSNumber, NSString, ns_string};
-
 use crate::catalog::InstalledApp;
 
 #[derive(Clone, Debug)]
-struct ScanRoot {
-    path: PathBuf,
-    hide_background: bool,
-}
-
-impl ScanRoot {
-    fn new(path: impl Into<PathBuf>, hide_background: bool) -> Self {
-        Self { path: path.into(), hide_background }
-    }
-}
-
-#[derive(Clone, Debug)]
 pub struct AppCatalog {
-    roots: Vec<ScanRoot>,
+    roots: Vec<PathBuf>,
 }
 
 impl AppCatalog {
-    fn new(roots: impl IntoIterator<Item: Into<PathBuf>>) -> Self {
-        Self { roots: roots.into_iter().map(|path| ScanRoot::new(path, false)).collect() }
+    fn new(roots: Vec<PathBuf>) -> Self {
+        Self { roots }
     }
 
     pub fn system() -> Self {
@@ -36,13 +20,13 @@ impl AppCatalog {
             PathBuf::from("/Applications"),
             PathBuf::from("/System/Applications"),
             PathBuf::from("/System/Cryptexes/App/System/Applications/Safari.app"),
+            PathBuf::from("/System/Library/CoreServices/Finder.app"),
+            PathBuf::from("/System/Library/CoreServices/Applications/Archive Utility.app"),
         ];
         if let Some(home) = env::home_dir().filter(|home| home.is_absolute()) {
             roots.push(home.join("Applications"));
         }
-        let mut catalog = Self::new(roots);
-        catalog.roots.push(ScanRoot::new(PathBuf::from("/System/Library/CoreServices"), true));
-        catalog
+        Self::new(roots)
     }
 
     pub fn scan(&self) -> io::Result<Vec<InstalledApp>> {
@@ -50,7 +34,7 @@ impl AppCatalog {
         let mut read_any = false;
         let mut first_error = None;
         for root in &self.roots {
-            match collect_bundles(&root.path, &mut bundles, root.hide_background) {
+            match collect_bundles(root, &mut bundles) {
                 Ok(()) => read_any = true,
                 Err(error) => {
                     first_error.get_or_insert(error);
@@ -78,7 +62,6 @@ impl AppCatalog {
 fn collect_bundles(
     path: impl AsRef<Path>,
     bundles: &mut BTreeMap<PathBuf, PathBuf>,
-    hide_background: bool,
 ) -> io::Result<()> {
     let path = path.as_ref();
     let metadata = path.symlink_metadata()?;
@@ -94,41 +77,14 @@ fn collect_bundles(
                     return Ok(());
                 }
             }
-            if hide_background && is_background_bundle(&bundle) {
-                return Ok(());
-            }
             bundles.insert(path.to_owned(), bundle);
         }
     } else if metadata.is_dir() {
         for entry in fs::read_dir(path)?.flatten() {
-            let _ = collect_bundles(entry.path(), bundles, hide_background);
+            let _ = collect_bundles(entry.path(), bundles);
         }
     }
     Ok(())
-}
-
-fn is_background_bundle(bundle: impl AsRef<Path>) -> bool {
-    autoreleasepool(|_| {
-        let Some(path) = bundle.as_ref().to_str() else {
-            return false;
-        };
-        let path = NSString::from_str(path);
-        let Some(bundle) = NSBundle::bundleWithPath(&path) else {
-            return false;
-        };
-        [ns_string!("LSBackgroundOnly"), ns_string!("LSUIElement")].into_iter().any(|key| {
-            bundle.objectForInfoDictionaryKey(key).is_some_and(|value| plist_value_is_true(&value))
-        })
-    })
-}
-
-fn plist_value_is_true(value: &AnyObject) -> bool {
-    if let Some(number) = value.downcast_ref::<NSNumber>() {
-        return number.boolValue();
-    }
-    value.downcast_ref::<NSString>().is_some_and(|text| {
-        matches!(text.to_string().trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes")
-    })
 }
 
 fn has_app_extension(path: impl AsRef<Path>) -> bool {
